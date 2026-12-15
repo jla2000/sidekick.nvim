@@ -66,8 +66,9 @@ function M.check()
     ok("Terminal multiplexer integration is disabled")
   end
 
-  for _, mux in ipairs({ "tmux", "zellij" }) do
-    if vim.fn.executable(mux) == 1 then
+  for _, mux in ipairs({ "tmux", "zellij", "rex" }) do
+    -- inside WSL, the Windows `rex.exe` is used through interop
+    if vim.fn.executable(mux) == 1 or (mux == "rex" and vim.fn.executable("rex.exe") == 1) then
       ok("`" .. mux .. "` is installed")
     elseif mux == Config.cli.mux.backend then
       error("Multiplexer backend `" .. mux .. "` is not installed")

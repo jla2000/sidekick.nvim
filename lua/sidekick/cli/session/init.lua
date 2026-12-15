@@ -121,10 +121,14 @@ function M.setup()
   end
   M.did_setup = true
   Config.tools() -- load tools, since they may register session backends
-  local session_backends = { tmux = "sidekick.cli.session.tmux", zellij = "sidekick.cli.session.zellij" }
-  for name, mod in pairs(session_backends) do
-    if vim.fn.executable(name) == 1 then
-      M.register(name, require(mod))
+  -- executables for each multiplexer backend
+  local session_backends = { tmux = { "tmux" }, zellij = { "zellij" }, rex = { "rex", "rex.exe" } }
+  for name, exes in pairs(session_backends) do
+    for _, exe in ipairs(exes) do
+      if vim.fn.executable(exe) == 1 then
+        M.register(name, require("sidekick.cli.session." .. name))
+        break
+      end
     end
   end
   M.register("terminal", require("sidekick.cli.terminal"))
