@@ -268,6 +268,12 @@ function M.sessions()
   return ret
 end
 
+---Focus the rex block, and make its window the active one
+function M:focus()
+  -- the block id also names its session, for blocks in another session
+  M.exec({ "focus", "-s", self.rex_block, self.rex_block })
+end
+
 ---Send text to a rex block
 function M:send(text)
   local function send()

@@ -247,6 +247,28 @@ describe("rex session backend", function()
     end)
   end)
 
+  describe("focus", function()
+    local cases = {
+      { opts = { show = true }, focus = true },
+      { opts = { show = true, focus = true }, focus = true },
+      { opts = { show = true, focus = false }, focus = false },
+      { opts = {}, focus = false },
+    }
+    for _, case in ipairs(cases) do
+      it(("%s => %s"):format(vim.inspect(case.opts, { newline = "", indent = "" }), case.focus), function()
+        local State = require("sidekick.cli.state")
+        local session = Session.new({ tool = "claude", backend = "rex", started = true, rex_block = "block:1" })
+        State.attach(State.get_state(session), case.opts)
+        Session._attached = {}
+        local focused = vim.tbl_filter(function(call)
+          return call.cmd[2] == "focus"
+        end, calls)
+        local expect = case.focus and { { cmd = { "rex", "focus", "-s", "block:1", "block:1" } } } or {}
+        assert.are.same(expect, focused)
+      end)
+    end
+  end)
+
   describe("send", function()
     it("sends text and submits", function()
       local session = Session.new({ tool = "claude", backend = "rex", started = true, rex_block = "block:1" })

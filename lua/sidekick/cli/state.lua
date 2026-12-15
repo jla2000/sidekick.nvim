@@ -194,8 +194,13 @@ function M.attach(state, opts)
         terminal:focus()
       end
     end
-  elseif attached then
-    Util.info("Attached to `" .. state.tool.name .. "`")
+  else
+    if attached then
+      Util.info("Attached to `" .. state.tool.name .. "`")
+    end
+    if opts.show and opts.focus ~= false and session.focus then
+      session:focus()
+    end
   end
   return state, attached
 end
