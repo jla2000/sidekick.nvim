@@ -6,7 +6,7 @@ local Session = require("sidekick.cli.session")
 local Util = require("sidekick.util")
 
 describe("rex session backend", function()
-  local orig = { exec = Util.exec, info = Util.info, warn = Util.warn, bin = Rex.bin, wsl = Rex.wsl }
+  local orig = { exec = Util.exec, info = Util.info, warn = Util.warn, bin = Rex.bin, wsl = Rex.wsl, procs = Rex.procs }
   local env = { REX_BLOCK = vim.env.REX_BLOCK, WSL_DISTRO_NAME = vim.env.WSL_DISTRO_NAME }
   local mux = vim.deepcopy(Config.cli.mux)
   local calls ---@type {cmd:string[], stdin?:string}[]
@@ -26,7 +26,7 @@ describe("rex session backend", function()
 
   after_each(function()
     Util.exec, Util.info, Util.warn = orig.exec, orig.info, orig.warn
-    Rex.bin, Rex.wsl, Rex._blocks = orig.bin, orig.wsl, nil
+    Rex.bin, Rex.wsl, Rex._blocks, Rex.procs = orig.bin, orig.wsl, nil, orig.procs
     vim.env.REX_BLOCK, vim.env.WSL_DISTRO_NAME = env.REX_BLOCK, env.WSL_DISTRO_NAME
     Config.cli.mux.create, Config.cli.mux.split = mux.create, vim.deepcopy(mux.split)
   end)
@@ -176,7 +176,10 @@ describe("rex session backend", function()
     }
 
     it("lists the blocks that run a tool", function()
-      Rex.wsl = true -- skip the local process lookup
+      Rex.wsl = true
+      Rex.procs = function()
+        return {}
+      end
       stdout = vim.json.encode(blocks)
 
       local sessions = Rex.sessions()
@@ -196,6 +199,37 @@ describe("rex session backend", function()
 
       assert.are.same("rex block:proc", sessions[2].id)
       assert.are.same("codex", sessions[2].tool.name)
+    end)
+
+    it("finds tools by the REX_BLOCK of their process", function()
+      Rex.procs = function()
+        return {
+          -- child of the tool, which matches as well
+          {
+            pid = 999999902,
+            ppid = 999999901,
+            cmd = "claude --child",
+            cwd = "/wrong",
+            env = { REX_BLOCK = "block:shell" },
+          },
+          { pid = 999999901, ppid = 1, cmd = "claude", cwd = "/home/user/app", env = { REX_BLOCK = "block:shell" } },
+          -- unrelated process in a block
+          { pid = 999999903, ppid = 1, cmd = "nvim", cwd = "/tmp", env = { REX_BLOCK = "block:shell" } },
+          -- tool in a block that is gone
+          { pid = 999999904, ppid = 1, cmd = "codex", cwd = "/tmp", env = { REX_BLOCK = "block:gone" } },
+          -- tool outside of rex
+          { pid = 999999905, ppid = 1, cmd = "codex", cwd = "/tmp", env = {} },
+          { pid = 999999906, ppid = 1, cmd = "codex", cwd = "/tmp", env = false },
+        }
+      end
+      stdout = vim.json.encode({ blocks[3] })
+
+      local sessions = Rex.sessions()
+      assert.are.same(1, #sessions)
+      assert.are.same("rex block:shell", sessions[1].id)
+      assert.are.same("claude", sessions[1].tool.name)
+      assert.are.same("/home/user/app", sessions[1].cwd)
+      assert.are.same({ 999999901, 999999902 }, sessions[1].pids)
     end)
 
     it("checks whether a block is still running", function()

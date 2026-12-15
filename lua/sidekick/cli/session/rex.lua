@@ -5,7 +5,7 @@ local Util = require("sidekick.util")
 ---@field rex_block string
 local M = {}
 M.__index = M
-M.priority = 10
+M.priority = 5 -- below tmux, for tools that run in tmux inside a rex block
 -- Rex clients are apps, so a session can't be shown in a Neovim terminal.
 -- Sessions always run in their own rex block instead.
 M.external = true
@@ -204,41 +204,63 @@ function M.find(tools, proc)
   end
 end
 
+--- Processes of the current user
+---@return sidekick.cli.Proc[]
+function M.procs()
+  return require("sidekick.cli.procs").new():list()
+end
+
 function M.sessions()
   local ret = {} ---@type sidekick.cli.session.State[]
+  local blocks = M.blocks(true)
+  if next(blocks) == nil then
+    return ret
+  end
+
   local tools = Config.tools()
-  local Procs = require("sidekick.cli.procs")
-  local procs ---@type sidekick.cli.Procs?
 
-  for id, block in pairs(M.blocks(true)) do
-    local child = assert(block.process.child)
-    local tool ---@type sidekick.cli.Tool?
-    local cwd = M.path(child.cwd)
-    local pids = {} ---@type integer[]
-
-    -- with WSL interop, rex reports Windows pids
-    if not M.wsl then
-      procs = procs or Procs.new()
-      pids = Procs.pids(child.pid)
-      procs:walk(child.pid, function(proc)
-        tool = M.find(tools, proc)
-        cwd = tool and proc.cwd or cwd
-        return tool ~= nil
-      end)
+  -- Every process in a block inherits `REX_BLOCK`, so look for tool processes
+  -- with a live block. The pids that rex reports can't be used for this,
+  -- since those are Windows pids with WSL interop.
+  local found = {} ---@type table<string, {tool:sidekick.cli.Tool, cwd?:string, pids:integer[]}>
+  local procs = M.procs()
+  local children = {} ---@type table<integer, integer[]>
+  table.sort(procs, function(a, b)
+    return a.pid < b.pid
+  end)
+  for _, proc in ipairs(procs) do
+    children[proc.ppid] = children[proc.ppid] or {}
+    table.insert(children[proc.ppid], proc.pid)
+  end
+  for _, proc in ipairs(procs) do
+    local tool = M.find(tools, proc)
+    local id = tool and (proc.env or {}).REX_BLOCK
+    if tool and id and blocks[id] and not found[id] then
+      local pids = { proc.pid } -- the tool with all its descendants
+      for _, pid in ipairs(pids) do
+        vim.list_extend(pids, children[pid] or {})
+      end
+      found[id] = { tool = tool, cwd = proc.cwd or nil, pids = pids }
     end
+  end
 
+  for id, block in pairs(blocks) do
+    local child = assert(block.process.child)
     -- fall back to the processes reported by rex, and to the block label,
     -- which is the tool name for sessions started by sidekick
-    tool = tool or M.find(tools, block.process.foreground) or M.find(tools, child) or tools[block.label]
+    local tool = found[id] and found[id].tool
+      or M.find(tools, block.process.foreground)
+      or M.find(tools, child)
+      or tools[block.label]
 
     if tool then
       ret[#ret + 1] = {
         id = "rex " .. id,
-        cwd = cwd or "",
+        cwd = found[id] and found[id].cwd or M.path(child.cwd) or "",
         tool = tool,
         rex_block = id,
         mux_session = block.session,
-        pids = pids,
+        pids = found[id] and found[id].pids or {},
       }
     end
   end

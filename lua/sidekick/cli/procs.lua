@@ -26,6 +26,7 @@ function M.env(pid)
           env[k] = v
         end
       end
+      return env
     end
   end
 
